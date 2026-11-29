@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#160f0a">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="logo.png">
+<title>Cardápio</title>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#160f0a;--card:#22170f;--card2:#2e2016;--line:#3d2c1f;--tx:#f6efe6;--mut:#b3a291;--ok:#25d366;--acc:#2cc3d3;--gold:#d9a521;--r:16px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Poppins,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg) linear-gradient(180deg,#2a1b10 0,#160f0a 340px) no-repeat;color:var(--tx);min-height:100vh;padding-bottom:110px}
+button,input,select,textarea{font:inherit;color:inherit}
+.hide{display:none!important}
+header{padding:24px 18px 10px;max-width:720px;margin:0 auto;text-align:center}
+header img{width:130px;height:130px;display:block;margin:0 auto 8px;filter:drop-shadow(0 6px 18px #0008)}
+header h1{font-size:0;height:0;overflow:hidden}
+header p{color:var(--mut);margin-top:4px;font-size:14px}
+.status{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;margin-top:10px}
+.status.on{background:#25d36622;color:var(--ok)}.status.off{background:#ef5b5b22;color:#ef5b5b}
+.chips{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;gap:6px;overflow-x:auto;padding:10px 18px;scrollbar-width:none;max-width:720px;margin:0 auto}
+.chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 15px;font-size:14px;white-space:nowrap;cursor:pointer}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#0b2a2e;font-weight:700}
+main{max-width:720px;margin:0 auto;padding:0 18px}
+h2{font-family:"Permanent Marker",cursive;font-weight:400;font-size:24px;color:var(--acc);margin:26px 0 10px;letter-spacing:.02em}
+.it{display:flex;gap:12px;background:var(--card);border-radius:var(--r);padding:12px;margin-bottom:10px;align-items:center}
+.it img{width:76px;height:76px;border-radius:12px;object-fit:cover;flex:none;background:var(--card2)}
+.it .tx{flex:1;min-width:0}
+.it .tx b{display:block;font-size:16px}
+.it .tx small{display:block;color:var(--mut);font-size:13px;margin:3px 0 6px;line-height:1.35}
+.it .pr{font-weight:700;color:var(--acc)}
+.qty{display:flex;align-items:center;gap:8px;flex:none}
+.qty button{width:34px;height:34px;border-radius:50%;border:0;background:var(--card2);font-size:20px;cursor:pointer;line-height:1}
+.qty button.add{background:var(--acc);color:#0b2a2e;font-weight:700}
+.qty span{min-width:16px;text-align:center;font-weight:700}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:#0d0f14ee;backdrop-filter:blur(10px);border-top:1px solid var(--line)}
+.bar button{width:100%;max-width:688px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;background:var(--ok);color:#06240f;border:0;border-radius:14px;padding:15px 18px;font-weight:800;font-size:16px;cursor:pointer}
+.modal{position:fixed;inset:0;background:#000b;display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{background:var(--card);width:100%;max-width:720px;border-radius:22px 22px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:94vh;overflow:auto}
+@media(min-width:760px){.modal{align-items:center}.sheet{border-radius:22px;max-width:480px}}
+.sheet h3{font-size:20px;margin-bottom:12px}
+.ln{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+.ln.t{font-weight:800;font-size:18px;border:0}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 5px}
+input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;outline:none}
+textarea{resize:vertical;min-height:60px}
+input:focus,select:focus,textarea:focus{border-color:var(--acc)}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;border:1px solid var(--line);background:var(--bg);padding:11px 6px;border-radius:12px;cursor:pointer;font-weight:600;font-size:14px}
+.seg button.on{border-color:var(--acc);background:#2cc3d322;color:var(--acc)}
+.opt{display:block;width:100%;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:8px;font-weight:600;cursor:pointer}
+.opt:active{border-color:var(--acc)}
+.cnt{background:var(--acc);color:#0b2a2e;border-radius:999px;font-size:12px;font-weight:800;padding:2px 8px}
+.send{margin-top:18px;width:100%;background:var(--ok);color:#06240f;border:0;border-radius:14px;padding:15px;font-weight:800;font-size:16px;cursor:pointer}
+.err{color:#ef5b5b;font-size:13px;margin-top:8px;min-height:16px}
+.empty{color:var(--mut);text-align:center;padding:50px 10px}
+.mini{font-size:12px;color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="" onerror="this.remove()">
+  <h1 id="nome">Cardápio</h1>
+  <p id="aviso"></p>
+  <span class="status on hide" id="st"></span>
+</header>
+<div class="chips" id="chips"></div>
+<main id="lista"><div class="empty">Carregando cardápio…</div></main>
+
+<div class="bar hide" id="bar"><button onclick="abrirCarrinho()"><span id="barQ">Ver pedido</span><span id="barT"></span></button></div>
+<div class="modal hide" id="modal" onclick="if(event.target===this)fecha()"><div class="sheet" id="sheet"></div></div>
+
+<script>
+const C = window.APP_CONFIG || {};
+const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
+const $ = id => document.getElementById(id);
+const brl = v => (Number(v)||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let cfg = { nome_bar:"Cardápio", aberto:true, taxa_entrega:0, aceita_entrega:false }, itens = [], cart = {}, tipo = "mesa";
+const salvo = (()=>{ try{ return JSON.parse(localStorage.getItem("cli")||"{}"); }catch(e){ return {}; } })();
+
+async function init(){
+  const [c, p] = await Promise.all([
+    sb.from("config").select("*").eq("id",1).maybeSingle(),
+    sb.from("cardapio").select("*").order("ordem").order("nome")
+  ]);
+  if(c.data) cfg = c.data;
+  if(p.error){ $("lista").innerHTML = `<div class="empty">Não foi possível carregar o cardápio agora.</div>`; return; }
+  itens = p.data;
+  document.title = cfg.nome_bar + " — Cardápio";
+  $("nome").textContent = cfg.nome_bar;
+  $("aviso").textContent = cfg.aviso || "";
+  const st=$("st"); st.classList.remove("hide");
+  st.className = "status " + (cfg.aberto?"on":"off"); st.textContent = cfg.aberto ? "● Aberto — peça pelo WhatsApp" : "● Fechado no momento";
+  render();
+}
+
+function cats(){ return [...new Set(itens.map(i=>i.categoria||"Outros"))]; }
+function render(){
+  if(!itens.length){ $("lista").innerHTML=`<div class="empty">Cardápio em atualização.</div>`; return; }
+  const cs = cats();
+  $("chips").innerHTML = cs.map((c,i)=>`<button class="chip ${i?"":"on"}" onclick="irCat(${i},this)">${esc(c)}</button>`).join("");
+  $("lista").innerHTML = cs.map((c,i)=>`<h2 id="cat${i}">${esc(c)}</h2>` + itens.filter(x=>(x.categoria||"Outros")===c).map(x=>`
+    <div class="it">
+      ${x.foto_url?`<img src="${esc(x.foto_url)}" alt="" loading="lazy" onerror="this.remove()">`:""}
+      <div class="tx"><b>${esc(x.nome)}</b>${x.descricao?`<small>${esc(x.descricao)}</small>`:""}<span class="pr">${brl(x.preco_venda)}</span></div>
+      <div class="qty" id="q-${x.id}">${qtyHTML(x.id)}</div>
+    </div>`).join("")).join("");
+  atualizaBar();
+}
+const opts = x => (x.opcoes||"").split(",").map(o=>o.trim()).filter(Boolean);
+function qtdItem(id){ return Object.entries(cart).filter(([k])=>k.split("::")[0]===id).reduce((s,[,q])=>s+q,0); }
+function qtyHTML(id){
+  const x = itens.find(i=>i.id===id);
+  if(x && opts(x).length){ const q=qtdItem(id); return `${q?`<span class="cnt">${q}</span>`:""}<button class="add" onclick="escolhe('${id}')">+</button>`; }
+  const q = cart[id]||0;
+  return q ? `<button onclick="muda('${id}',-1)">−</button><span>${q}</span><button class="add" onclick="muda('${id}',1)">+</button>`
+           : `<button class="add" onclick="muda('${id}',1)">+</button>`;
+}
+function escolhe(id){
+  const x=itens.find(i=>i.id===id);
+  $("sheet").innerHTML=`<h3>${esc(x.nome)}</h3><p class="mini" style="margin:-6px 0 12px">Escolha o sabor do Red Bull</p>`+
+    opts(x).map((o,i)=>`<button class="opt" onclick="addOpt('${id}',${i})">${esc(o)}</button>`).join("")+
+    `<button class="opt" style="text-align:center;color:var(--mut)" onclick="fecha()">Cancelar</button>`;
+  $("modal").classList.remove("hide");
+}
+function addOpt(id,i){ const x=itens.find(t=>t.id===id); $("modal").classList.add("hide"); muda(id+"::"+opts(x)[i],1); }
+function muda(key,n){
+  cart[key] = Math.max(0,(cart[key]||0)+n); if(!cart[key]) delete cart[key];
+  const id=key.split("::")[0];
+  const el=$("q-"+id); if(el) el.innerHTML=qtyHTML(id);
+  atualizaBar();
+  if(!$("modal").classList.contains("hide")) abrirCarrinho();
+}
+function irCat(i,btn){
+  document.querySelectorAll(".chip").forEach(b=>b.classList.toggle("on",b===btn));
+  const el=$("cat"+i); window.scrollTo({top: el.getBoundingClientRect().top + scrollY - 60, behavior:"smooth"});
+}
+function linhas(){ return Object.entries(cart).map(([k,q])=>{ const [id,op]=k.split("::"); const x=itens.find(i=>i.id===id);
+  return x?{key:k,id,nome:x.nome+(op?` (${op})`:""),qtd:q,preco:Number(x.preco_venda)}:null; }).filter(Boolean); }
+function subtotal(){ return linhas().reduce((s,l)=>s+l.qtd*l.preco,0); }
+function atualizaBar(){
+  const q = Object.values(cart).reduce((a,b)=>a+b,0);
+  $("bar").classList.toggle("hide", !q);
+  $("barQ").textContent = `Ver pedido (${q} ${q>1?"itens":"item"})`; $("barT").textContent = brl(subtotal());
+}
+
+function abrirCarrinho(){
+  const ls = linhas(); if(!ls.length){ fecha(); return; }
+  const taxa = tipo==="entrega" ? Number(cfg.taxa_entrega||0) : 0;
+  $("sheet").innerHTML = `
+    <h3>Seu pedido</h3>
+    ${ls.map(l=>`<div class="ln"><span>${l.qtd}x ${esc(l.nome)}</span><span style="display:flex;gap:10px;align-items:center">${brl(l.qtd*l.preco)}
+      <span class="qty"><button onclick="muda('${esc(l.key)}',-1)" style="width:28px;height:28px;font-size:16px">−</button><button class="add" onclick="muda('${esc(l.key)}',1)" style="width:28px;height:28px;font-size:16px">+</button></span></span></div>`).join("")}
+    ${taxa?`<div class="ln"><span>Taxa de entrega</span><span>${brl(taxa)}</span></div>`:""}
+    <div class="ln t"><span>Total</span><span>${brl(subtotal()+taxa)}</span></div>
+    <label>Seu nome</label><input id="fNome" maxlength="80" value="${esc(salvo.nome||"")}">
+    <label>Como vai ser?</label>
+    <div class="seg" id="seg">
+      <button data-v="mesa">🍺 Na mesa</button><button data-v="retirada">🛍️ Retirar</button>${cfg.aceita_entrega?`<button data-v="entrega">🛵 Entrega</button>`:""}
+    </div>
+    <div id="fMesaBox"><label>Número da mesa</label><input id="fMesa" maxlength="20" inputmode="numeric"></div>
+    <div id="fEndBox"><label>Endereço completo</label><textarea id="fEnd" maxlength="300">${esc(salvo.end||"")}</textarea>
+      <label>Telefone</label><input id="fTel" maxlength="30" inputmode="tel" value="${esc(salvo.tel||"")}"></div>
+    <label>Pagamento</label><select id="fPag"><option>Pix</option><option>Cartão</option><option>Dinheiro</option></select>
+    <label>Observação (opcional)</label><textarea id="fObs" maxlength="500" placeholder="Ex.: sem gelo, troco para 50"></textarea>
+    <button class="send" onclick="enviar()">Enviar pedido pelo WhatsApp</button>
+    <div class="err" id="fErr"></div>
+    ${cfg.aberto?"":`<p class="mini" style="margin-top:6px">O bar está fechado agora; seu pedido será visto quando abrir.</p>`}`;
+  if(tipo==="entrega" && !cfg.aceita_entrega) tipo="mesa";
+  document.querySelectorAll("#seg button").forEach(b=>{ b.classList.toggle("on",b.dataset.v===tipo); b.onclick=()=>{ tipo=b.dataset.v; guarda(); abrirCarrinho(); }; });
+  $("fMesaBox").classList.toggle("hide", tipo!=="mesa"); $("fEndBox").classList.toggle("hide", tipo!=="entrega");
+  if(window._form){ for(const k in _form){ if($(k)) $(k).value=_form[k]; } }
+  $("modal").classList.remove("hide");
+}
+function guarda(){ window._form={}; ["fNome","fMesa","fEnd","fTel","fPag","fObs"].forEach(k=>{ if($(k)) _form[k]=$(k).value; }); }
+function fecha(){ if(!$("modal").classList.contains("hide")) guarda(); $("modal").classList.add("hide"); }
+
+async function enviar(){
+  const nome=$("fNome").value.trim(), mesa=$("fMesa").value.trim(), end=$("fEnd").value.trim(), tel=$("fTel").value.trim(), pag=$("fPag").value, obs=$("fObs").value.trim();
+  if(!nome){ $("fErr").textContent="Digite seu nome."; return; }
+  if(tipo==="mesa" && !mesa){ $("fErr").textContent="Digite o número da mesa."; return; }
+  if(tipo==="entrega" && !end){ $("fErr").textContent="Digite o endereço."; return; }
+  if(!cfg.whatsapp){ $("fErr").textContent="WhatsApp do bar não configurado."; return; }
+  try{ localStorage.setItem("cli", JSON.stringify({nome,end,tel})); }catch(e){}
+  const ls=linhas(), taxa=tipo==="entrega"?Number(cfg.taxa_entrega||0):0, total=subtotal()+taxa;
+  const codigo = Math.random().toString(36).slice(2,6).toUpperCase();
+  const onde = tipo==="mesa" ? `🍺 Mesa ${mesa}` : tipo==="retirada" ? "🛍️ Retirada no balcão" : `🛵 Entrega: ${end}`;
+  const msg = [
+    `*Pedido #${codigo} — ${cfg.nome_bar}*`, "",
+    ...ls.map(l=>`${l.qtd}x ${l.nome} — ${brl(l.qtd*l.preco)}`),
+    ...(taxa?[`Taxa de entrega — ${brl(taxa)}`]:[]),
+    "", `*Total: ${brl(total)}*`, "",
+    `👤 ${nome}`, onde, ...(tel?[`📞 ${tel}`]:[]), `💳 ${pag}`, ...(obs?[`📝 ${obs}`]:[])
+  ].join("\n");
+
+  // abre o WhatsApp já (evita bloqueio de pop-up) e grava o pedido para o painel
+  const url = `https://wa.me/${String(cfg.whatsapp).replace(/\D/g,"")}?text=${encodeURIComponent(msg)}`;
+  const w = window.open(url, "_blank");
+  sb.from("pedidos").insert({ codigo, cliente:nome, telefone:tel||null, tipo, mesa:tipo==="mesa"?mesa:null, endereco:tipo==="entrega"?end:null,
+    pagamento:pag, obs:obs||null, itens:ls.map(({key,...r})=>r), total }).then(({error})=>{ if(error) console.warn(error); });
+  if(!w) location.href = url;
+  cart = {}; window._form = null; fecha(); render();
+  $("lista").insertAdjacentHTML("afterbegin", `<div class="it" style="background:#25d36622"><div class="tx"><b>Pedido #${codigo} enviado ✔</b><small>Confirme o envio da mensagem no WhatsApp.</small></div></div>`);
+  window.scrollTo(0,0);
+}
+init();
+</script>
+</body>
+</html>
