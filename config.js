@@ -1,0 +1,1 @@
+window.APP_CONFIG={SUPABASE_URL:"https://owizxkcvfvazsgymuzhm.supabase.co",SUPABASE_ANON_KEY:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im93aXp4a2N2ZnZhenNneW11emhtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5NzYxMzUsImV4cCI6MjExMTU1MjEzNX0.PWWLay1OhrFSS0imykqjmSMFjCiuNSUtPHYYWnJvzjw"};
