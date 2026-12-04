@@ -52,7 +52,7 @@ h2{font-size:15px;font-weight:600;margin:20px 0 10px;color:var(--mut);text-trans
 .nav{position:fixed;bottom:0;left:0;right:0;background:#11141bee;backdrop-filter:blur(12px);border-top:1px solid var(--line);display:flex;justify-content:center;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
 .nav div{display:flex;max-width:720px;width:100%}
 .nav button{flex:1;background:none;border:0;padding:8px 4px;font-size:11px;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
-.nav button i{font-style:normal;font-size:20px}
+.nav button i{font-style:normal;font-size:19px}
 .nav button.on{color:var(--tx)}
 .nav button{position:relative}.badge{position:absolute;top:2px;left:calc(50% + 6px);background:var(--bad);color:#fff;font-style:normal;font-size:10px;font-weight:700;border-radius:999px;padding:1px 6px}
 .fab{position:fixed;right:18px;bottom:calc(84px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:var(--acc);border:0;font-size:28px;box-shadow:0 8px 24px #7c5cff55;cursor:pointer}
@@ -168,8 +168,28 @@ a{color:var(--acc)}
       </div>
       <div style="height:12px"></div>
       <div class="row"><button class="btn" onclick="abrirBalcao()">＋ Venda no balcão</button><button class="btn ghost" onclick="copiaLink()">🔗 Link do cardápio</button></div>
+      <div style="height:8px"></div>
+      <button class="btn ghost" id="prtBtn" onclick="abrirImpressora()">🖨️ Impressora: não configurada</button>
       <h2>Pedidos do mês</h2>
       <div class="list" id="pedList"></div>
+    </section>
+
+    <!-- ESTOQUE -->
+    <section id="tEst" class="hide">
+      <div class="cards">
+        <div class="card"><small>Itens acabando</small><b class="wrn" id="eAlerta">—</b></div>
+        <div class="card"><small>Valor em estoque</small><b id="eValor">—</b></div>
+      </div>
+      <div style="height:12px"></div>
+      <button class="btn" onclick="abrirEntrada()">📥 Entrada de mercadoria</button>
+      <div style="height:8px"></div>
+      <div class="row"><button class="btn ghost" onclick="abrirSaida()">📤 Saída / perda</button><button class="btn ghost" onclick="abrirContagem()">🔢 Contagem</button></div>
+      <p class="mini" style="margin-top:6px">As vendas (pedidos confirmados e balcão) dão baixa sozinhas, pela ficha técnica de cada item.</p>
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2>Produtos em estoque</h2><button class="btn sm ghost" onclick="abrirInsumo()">+ Novo</button></div>
+      <input id="eBusca" placeholder="🔎 Buscar" style="margin-bottom:10px" oninput="renderEstoque()">
+      <div class="list" id="eList"></div>
+      <h2>Últimas movimentações</h2>
+      <div class="list" id="eMov"></div>
     </section>
 
     <!-- FIXOS -->
@@ -211,6 +231,7 @@ a{color:var(--acc)}
     <button data-t="tLanc"><i>💸</i>Lançamentos</button>
     <button data-t="tPed"><i>🧾</i>Pedidos<em class="badge hide" id="badge"></em></button>
     <button data-t="tPrecos"><i>🍺</i>Cardápio</button>
+    <button data-t="tEst"><i>📦</i>Estoque<em class="badge hide" id="badgeEst"></em></button>
     <button data-t="tFixos"><i>📌</i>Fixos</button>
   </div></nav>
 </div>
@@ -231,7 +252,7 @@ const CATS_MENU = ["Cervejas","Chopp","Drinks","Doses","Sem álcool","Petiscos",
 const FORMAS = ["Pix","Dinheiro","Cartão de crédito","Cartão de débito","Boleto","Transferência"];
 
 let sb, cur = new Date(); cur.setDate(1);
-let lanc = [], hist = [], fixos = [], prods = [], peds = [], cfg = {}, filtro = "todos", aba = "tResumo";
+let lanc = [], hist = [], fixos = [], prods = [], peds = [], cfg = {}, insumos = [], receitas = [], movs = [], filtro = "todos", aba = "tResumo";
 
 const $ = id => document.getElementById(id);
 const brl = v => (Number(v)||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -271,17 +292,18 @@ async function entrar(){
 async function sair(){ await sb.auth.signOut(); show("vLogin"); }
 
 function startApp(){ show("vApp"); carregarTudo();
-  try{ sb.channel("pedidos").on("postgres_changes",{event:"INSERT",schema:"public",table:"pedidos"},p=>{ toast("🔔 Novo pedido de "+(p.new.cliente||"cliente")); carregarPeds(); }).subscribe(); }catch(e){}
-  setInterval(carregarPeds, 60000);
+  try{ sb.channel("pedidos").on("postgres_changes",{event:"INSERT",schema:"public",table:"pedidos"},p=>{ if(p.new.tipo!=="balcao") toast("🔔 Novo pedido de "+(p.new.cliente||"cliente")); carregarPeds(); autoImprime(p.new); }).subscribe(); }catch(e){}
+  setInterval(async()=>{ await carregarPeds(); peds.filter(p=>p.status==="novo").forEach(autoImprime); }, 45000);
+  prtInit();
 }
 
 /* ---------- navegação ---------- */
 document.querySelectorAll(".nav button[data-t]").forEach(b=>b.onclick=()=>{
   aba=b.dataset.t;
   document.querySelectorAll(".nav button").forEach(x=>x.classList.toggle("on",x===b));
-  ["tResumo","tLanc","tPed","tFixos","tPrecos"].forEach(t=>$(t).classList.toggle("hide",t!==aba));
+  ["tResumo","tLanc","tPed","tEst","tFixos","tPrecos"].forEach(t=>$(t).classList.toggle("hide",t!==aba));
   $("ttl").textContent=[...b.childNodes].find(n=>n.nodeType===3).textContent.trim();
-  $("mesBox").style.visibility = aba==="tPrecos" ? "hidden" : "visible";
+  $("mesBox").style.visibility = aba==="tPrecos"||aba==="tEst" ? "hidden" : "visible";
   $("fab").style.display = aba==="tResumo"||aba==="tLanc"||aba==="tPed" ? "" : "none";
   window.scrollTo(0,0);
 });
@@ -292,7 +314,7 @@ function fabClick(){ aba==="tPed" ? abrirBalcao() : abrirLanc(); }
 function mudaMes(n){ cur = new Date(cur.getFullYear(), cur.getMonth()+n, 1); carregarMes(); carregarHist(); carregarPeds(); }
 
 /* ---------- dados ---------- */
-async function carregarTudo(){ await Promise.all([carregarMes(), carregarHist(), carregarFixos(), carregarProds(), carregarPeds(), carregarCfg()]); }
+async function carregarTudo(){ await Promise.all([carregarMes(), carregarHist(), carregarFixos(), carregarProds(), carregarPeds(), carregarCfg(), carregarEstoque()]); }
 
 async function carregarMes(){
   const ml=cur.toLocaleDateString("pt-BR",{month:"short"}).replace(".","")+" "+cur.getFullYear(); $("mesLbl").textContent = ml[0].toUpperCase()+ml.slice(1);
@@ -489,7 +511,7 @@ function renderPeds(){
         <small style="white-space:normal;display:block">${hr} · ${onde} · ${esc(p.pagamento||"")}${p.telefone?" · 📞 "+esc(p.telefone):""}</small>
         <div class="mini" style="white-space:normal;margin-top:4px;color:var(--tx)">${itens}</div>
         ${p.obs?`<div class="mini" style="white-space:normal">📝 ${esc(p.obs)}</div>`:""}
-        ${p.status==="novo"?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn sm" onclick="confirmaPed('${p.id}')">Confirmar venda</button><button class="btn sm red" onclick="cancelaPed('${p.id}')">Cancelar</button></div>`:""}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${p.status==="novo"?`<button class="btn sm" onclick="confirmaPed('${p.id}')">Confirmar venda</button><button class="btn sm red" onclick="cancelaPed('${p.id}')">Cancelar</button>`:""}${p.status!=="cancelado"?`<button class="btn sm ghost" onclick="imprimePedido('${p.id}')">🖨️ ${impressos().has(p.id)?"Reimprimir":"Imprimir"}</button>`:""}</div>
       </div>
       <div class="vl"><div>${brl(p.total)}</div><span class="tag ${p.status==="confirmado"?"pago":"pendente"}">${p.status}</span></div></div>`;
   }).join("") : `<div class="empty">Nenhum pedido neste mês.<br><span class="mini">Pedidos do cardápio online aparecem aqui.</span></div>`;
@@ -508,7 +530,7 @@ async function confirmaPed(id){
   if(error){ erro(error); return; }
   const r = await sb.from("pedidos").update({ status:"confirmado", lancamento_id:data.id }).eq("id",id);
   if(r.error){ erro(r.error); return; }
-  toast("Venda lançada ✔"); carregarPeds(); carregarMes(); carregarHist();
+  toast("Venda lançada ✔"); carregarPeds(); carregarMes(); carregarHist(); setTimeout(carregarEstoque,800);
 }
 async function cancelaPed(id){
   if(!confirm("Cancelar este pedido?")) return;
@@ -516,28 +538,37 @@ async function cancelaPed(id){
   if(error){ erro(error); return; } carregarPeds();
 }
 let balc={};
+const optsDe = p => (p.opcoes||"").split(",").map(o=>o.trim()).filter(Boolean);
 function abrirBalcao(){
   if(!prods.length){ toast("Cadastre os itens na aba Cardápio"); return; }
-  const tot=Object.entries(balc).reduce((s,[id,q])=>{ const p=prods.find(x=>x.id===id); return s+(p?q* +p.preco_venda:0); },0);
+  const tot=Object.entries(balc).reduce((s,[k,q])=>{ const p=prods.find(x=>x.id===k.split("::")[0]); return s+(p?q* +p.preco_venda:0); },0);
   const grupos=[...new Set(prods.map(p=>p.categoria||"Outros"))];
+  const linha = p => { const op=optsDe(p);
+    if(!op.length) return `<div class="item" style="cursor:default"><div class="tx"><div>${esc(p.nome)}</div><small>${brl(p.preco_venda)}</small></div>
+      <div style="display:flex;gap:8px;align-items:center">${balc[p.id]?`<button class="btn sm ghost" onclick="bq('${p.id}',-1)">−</button><b>${balc[p.id]}</b>`:""}<button class="btn sm" onclick="bq('${p.id}',1)">+</button></div></div>`;
+    return `<div class="item" style="cursor:default;display:block"><div class="tx"><div>${esc(p.nome)}</div><small>${brl(p.preco_venda)} · toque no sabor</small></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${op.map(o=>{ const k=p.id+"::"+o, q=balc[k]||0;
+        return `<button class="chip ${q?"on":""}" onclick="bq('${esc(k)}',1)">${esc(o.replace(/\s*\(.*\)$/,""))}${q?" ×"+q:""}</button>`; }).join("")}
+        ${op.some(o=>balc[p.id+"::"+o])?`<button class="chip" onclick="bqLimpa('${p.id}')">limpar</button>`:""}</div></div>`; };
   $("sheet").innerHTML=`<h1 style="margin-bottom:4px">Venda no balcão</h1><p class="mini">Toque nos itens vendidos.</p>
-    ${grupos.map(g=>`<h2>${esc(g)}</h2><div class="list">${prods.filter(p=>(p.categoria||"Outros")===g).map(p=>`
-      <div class="item" style="cursor:default"><div class="tx"><div>${esc(p.nome)}</div><small>${brl(p.preco_venda)}</small></div>
-      <div style="display:flex;gap:8px;align-items:center">${balc[p.id]?`<button class="btn sm ghost" onclick="bq('${p.id}',-1)">−</button><b>${balc[p.id]}</b>`:""}<button class="btn sm" onclick="bq('${p.id}',1)">+</button></div></div>`).join("")}</div>`).join("")}
+    ${grupos.map(g=>`<h2>${esc(g)}</h2><div class="list">${prods.filter(p=>(p.categoria||"Outros")===g).map(linha).join("")}</div>`).join("")}
     <label>Pagamento</label><select id="bPag">${FORMAS.map(f=>`<option>${f}</option>`).join("")}</select>
     <div style="height:14px"></div><button class="btn" onclick="salvaBalcao()" ${tot?"":"disabled style='opacity:.5'"}>Lançar venda de ${brl(tot)}</button>`;
   $("modal").classList.remove("hide");
 }
-function bq(id,n){ const y=$("sheet").scrollTop, pg=$("bPag").value; balc[id]=Math.max(0,(balc[id]||0)+n); if(!balc[id]) delete balc[id]; abrirBalcao(); $("sheet").scrollTop=y; $("bPag").value=pg; }
+function bq(k,n){ const y=$("sheet").scrollTop, pg=$("bPag").value; balc[k]=Math.max(0,(balc[k]||0)+n); if(!balc[k]) delete balc[k]; abrirBalcao(); $("sheet").scrollTop=y; $("bPag").value=pg; }
+function bqLimpa(id){ Object.keys(balc).forEach(k=>{ if(k.startsWith(id+"::")) delete balc[k]; }); bq(id+"::_",0); }
 async function salvaBalcao(){
-  const itens=Object.entries(balc).map(([id,q])=>{ const p=prods.find(x=>x.id===id); return {id,nome:p.nome,qtd:q,preco:+p.preco_venda}; });
+  const itens=Object.entries(balc).map(([k,q])=>{ const [id,op]=k.split("::"); const p=prods.find(x=>x.id===id);
+    return {id,nome:p.nome+(op?` (${op})`:""),opcao:op||null,qtd:q,preco:+p.preco_venda}; });
   const total=itens.reduce((s,i)=>s+i.qtd*i.preco,0); if(!total) return;
   const forma=$("bPag").value;
   const { data, error } = await sb.from("lancamentos").insert({ tipo:"entrada", status:"pago", valor:total, custo:custoItens(itens),
     descricao:"Balcão — "+itens.map(i=>`${i.qtd}x ${i.nome}`).join(", ").slice(0,120), categoria:"Venda", data:hoje(), forma }).select("id").single();
   if(error){ erro(error); return; }
-  await sb.from("pedidos").insert({ cliente:"Balcão", tipo:"balcao", pagamento:forma, itens, total, status:"confirmado", lancamento_id:data.id });
-  balc={}; fecha(); toast("Venda lançada ✔"); carregarPeds(); carregarMes(); carregarHist();
+  const r = await sb.from("pedidos").insert({ cliente:"Balcão", tipo:"balcao", pagamento:forma, itens, total, status:"confirmado", lancamento_id:data.id }).select("*").single();
+  if(r.error) erro(r.error); else if(prt.auto && prt.balcao) imprimeObj(r.data);
+  balc={}; fecha(); toast("Venda lançada ✔"); carregarPeds(); carregarMes(); carregarHist(); setTimeout(carregarEstoque,800);
 }
 function linkCardapio(){ return location.href.replace(/[^/]*([?#].*)?$/,"") + "cardapio.html"; }
 async function copiaLink(){ const u=linkCardapio(); try{ await navigator.clipboard.writeText(u); toast("Link copiado ✔"); }catch(e){ prompt("Link do cardápio:",u); } }
@@ -615,9 +646,15 @@ function abrirProd(id,c,f,t,p){
     <div class="row"><div><label>Taxa maquininha (%)</label><input id="pTaxa" type="number" step="0.1" inputmode="decimal" value="${x.taxa_pct}" oninput="prevProd()"></div>
       <div><label>Preço de venda (R$)</label><input id="pPreco" type="number" step="0.01" inputmode="decimal" value="${x.preco_venda}" oninput="prevProd()"></div></div>
     <div class="res" id="pRes"></div>
+    <h2>Ficha técnica (baixa no estoque)</h2>
+    <p class="mini" style="margin:-4px 0 8px">O que sai do estoque a cada unidade vendida. Marque "sabor" para usar o Red Bull do sabor escolhido.</p>
+    <div id="fichaBox"></div>
+    <button class="btn sm ghost" onclick="fichaAdd()">+ Adicionar insumo</button>
     <div style="height:18px"></div><button class="btn" onclick="salvarProd('${id||""}')">Salvar</button>
     ${id?`<div style="height:8px"></div><button class="btn red" onclick="excluir('produtos','${id}')">Excluir</button>`:""}`;
   $("modal").classList.remove("hide"); prevProd();
+  ficha = receitas.filter(r=>r.produto_id===id).map(r=>({insumo_id:r.insumo_id, qtd:+r.qtd, sabor:!!r.sabor_prefixo}));
+  renderFicha();
 }
 function prevProd(){
   const a=analisa(+$("pCusto").value||0,+$("pFrete").value||0,+$("pTaxa").value||0,+$("pPreco").value||0);
@@ -628,8 +665,314 @@ async function salvarProd(id){
   const row={ nome:$("pNome").value.trim(), categoria:$("pCat").value.trim()||"Outros", descricao:$("pDesc").value.trim()||null,
     foto_url:$("pFoto").value.trim()||null, opcoes:$("pOpc").value.trim()||null, disponivel:$("pDisp").value==="1", custo:+$("pCusto").value||0, frete:+$("pFrete").value||0, taxa_pct:+$("pTaxa").value||0, preco_venda:+$("pPreco").value||0 };
   if(!row.nome){ toast("Dê um nome ao item"); return; }
-  const { error } = await (id ? sb.from("produtos").update(row).eq("id",id) : sb.from("produtos").insert(row));
-  if(error){ erro(error); return; } fecha(); toast("Salvo ✔"); carregarProds();
+  fichaLe();
+  const res = await (id ? sb.from("produtos").update(row).eq("id",id).select("id").single() : sb.from("produtos").insert(row).select("id").single());
+  if(res.error){ erro(res.error); return; }
+  const pid = res.data.id;
+  const linhas = ficha.filter(f=>f.insumo_id && f.qtd>0).map(f=>{ const ins=insumos.find(i=>i.id===f.insumo_id);
+    return { produto_id:pid, insumo_id:f.insumo_id, qtd:f.qtd, sabor_prefixo: f.sabor && ins ? prefixoSabor(ins.nome) : null }; });
+  const d = await sb.from("receitas").delete().eq("produto_id",pid); if(d.error){ erro(d.error); return; }
+  if(linhas.length){ const ins = await sb.from("receitas").insert(linhas); if(ins.error){ erro(ins.error); return; } }
+  fecha(); toast("Salvo ✔"); carregarProds(); carregarEstoque();
+}
+
+/* =================== ESTOQUE =================== */
+const fmtN = (v,d=1) => (Math.round(v*Math.pow(10,d))/Math.pow(10,d)).toLocaleString("pt-BR");
+function emb(i,v){ v = v ?? +i.estoque; return i.unidade==="un" ? `${fmtN(v,0)} ${esc(i.emb_nome)}${Math.abs(v)===1?"":"s"}`
+  : `${fmtN(v/ +i.emb_qtd)} ${esc(i.emb_nome.split(" ")[0])}${Math.abs(v/ +i.emb_qtd)<=1?"":"s"} <span class="mini">(${fmtN(v,0)} ${i.unidade})</span>`; }
+function prefixoSabor(nome){ const m = nome.match(/^(.*\S)\s+(Tradicional|Zero|Tropical|Melancia)$/i); return m ? m[1] : nome; }
+async function carregarEstoque(){
+  const [a,b,c] = await Promise.all([
+    sb.from("insumos").select("*").order("nome"),
+    sb.from("receitas").select("*"),
+    sb.from("movimentos_estoque").select("*").order("created_at",{ascending:false}).limit(40)
+  ]);
+  if(a.error){ if(/insumos/.test(a.error.message||"")) return; erro(a.error); return; }
+  insumos=a.data; receitas=b.data||[]; movs=c.data||[]; renderEstoque();
+}
+function renderEstoque(){
+  const at=insumos.filter(i=>i.ativo);
+  const baixos=at.filter(i=> +i.estoque < +i.minimo);
+  $("eAlerta").textContent=baixos.length;
+  $("eValor").textContent=brl(at.reduce((s,i)=>s+Math.max(0,+i.estoque)/(+i.emb_qtd||1)* +i.custo_emb,0));
+  const bd=$("badgeEst"); bd.textContent=baixos.length; bd.classList.toggle("hide",!baixos.length);
+  const q=($("eBusca").value||"").toLowerCase();
+  const arr=at.filter(i=>!q||i.nome.toLowerCase().includes(q)).sort((x,y)=>((+x.estoque<+x.minimo)?0:1)-((+y.estoque<+y.minimo)?0:1) || x.nome.localeCompare(y.nome));
+  $("eList").innerHTML = arr.length ? arr.map(i=>{ const low=+i.estoque<+i.minimo, zero=+i.estoque<=0;
+    const pct=Math.max(0,Math.min(100, +i.estoque/Math.max(1,(+i.minimo||+i.emb_qtd)*3)*100));
+    return `<div class="item" onclick="abrirInsumo('${i.id}')">
+      <div class="ic ${zero?"out":low?"fx":"in"}">${zero?"!":low?"⚠":"✓"}</div>
+      <div class="tx"><div>${esc(i.nome)}</div><small>${emb(i)}</small>
+        <div style="height:4px;background:var(--card2);border-radius:2px;margin-top:6px;overflow:hidden"><span style="display:block;height:100%;width:${pct}%;background:${zero?"var(--bad)":low?"var(--warn)":"var(--ok)"}"></span></div></div>
+      <div class="vl">${low?`<span class="tag pendente">${zero?"zerado":"repor"}</span>`:""}</div></div>`; }).join("")
+    : `<div class="empty">Nenhum produto. Rode o estoque.sql no Supabase ou toque em + Novo.</div>`;
+  $("eMov").innerHTML = movs.length ? movs.slice(0,20).map(movHTML).join("") : `<div class="empty">Nada ainda.</div>`;
+}
+function movHTML(m){
+  const i=insumos.find(x=>x.id===m.insumo_id); if(!i) return "";
+  const sinal = m.tipo==="saida" ? -m.qtd : +m.qtd;
+  const hr=new Date(m.created_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+  return `<div class="item" style="cursor:default"><div class="ic ${sinal>=0?"in":"out"}">${m.tipo==="ajuste"?"🔢":sinal>=0?"↓":"↑"}</div>
+    <div class="tx"><div>${esc(i.nome)}</div><small>${hr} · ${esc(m.motivo||m.tipo)}</small></div>
+    <div class="vl"><div class="${sinal>=0?"pos":"neg"}" style="font-size:13px">${sinal>=0?"+":"−"}${emb(i,Math.abs(sinal)).replace(/<span.*<\/span>/,"")}</div>
+    ${!m.pedido_id?`<button class="chip" style="margin-top:4px;font-size:11px;padding:3px 8px" onclick="desfazMov('${m.id}')">desfazer</button>`:""}</div></div>`;
+}
+async function desfazMov(id){
+  if(!confirm("Desfazer esta movimentação? O saldo volta ao que era.")) return;
+  const { error } = await sb.from("movimentos_estoque").delete().eq("id",id); if(error){ erro(error); return; }
+  toast("Desfeito"); carregarEstoque();
+}
+const optInsumos = sel => insumos.filter(i=>i.ativo).map(i=>`<option value="${i.id}" ${i.id===sel?"selected":""}>${esc(i.nome)}</option>`).join("");
+const unLabel = i => i ? (i.unidade==="un" ? i.emb_nome+"s" : i.emb_nome.split(" ")[0]+"s") : "";
+
+// ---- ENTRADA (várias linhas, opcional lançar no financeiro)
+let ent=[];
+function abrirEntrada(pre){
+  if(!insumos.length){ toast("Cadastre os produtos do estoque primeiro"); return; }
+  ent=[{insumo_id:pre||insumos[0].id, qtd:"", valor:""}]; renderEntrada();
+}
+function entLe(){ ent=ent.map((e,k)=>({insumo_id:$("enI"+k).value, qtd:$("enQ"+k).value, valor:$("enV"+k).value})); }
+function renderEntrada(){
+  const tot=ent.reduce((s,e)=>s+(+e.valor||0),0);
+  $("sheet").innerHTML=`<h1 style="margin-bottom:4px">Entrada de mercadoria</h1><p class="mini">Uma linha por produto da nota. Quantidade em garrafas/latas.</p>
+    ${ent.map((e,k)=>{ const i=insumos.find(x=>x.id===e.insumo_id);
+      return `<div class="calc" style="margin-top:10px;padding:10px">
+        <select id="enI${k}" onchange="entLe();entPreco(${k});renderEntrada()">${optInsumos(e.insumo_id)}</select>
+        <div class="row"><div><label>Qtd (${unLabel(i)})</label><input id="enQ${k}" type="number" inputmode="decimal" step="0.5" value="${e.qtd}" oninput="entLe();entPreco(${k},true)"></div>
+          <div><label>Valor total (R$)</label><input id="enV${k}" type="number" inputmode="decimal" step="0.01" value="${e.valor}" oninput="entLe();entTot()"></div></div>
+        ${ent.length>1?`<button class="chip" style="margin-top:8px" onclick="entLe();ent.splice(${k},1);renderEntrada()">remover</button>`:""}</div>`; }).join("")}
+    <div style="height:8px"></div><button class="btn sm ghost" onclick="entLe();ent.push({insumo_id:insumos[0].id,qtd:'',valor:''});renderEntrada()">+ Outro produto</button>
+    <label>Fornecedor (opcional)</label><input id="enF" placeholder="Ex.: Point Bebidas, Mercocentro">
+    <label style="display:flex;gap:8px;align-items:center;color:var(--tx)"><input type="checkbox" id="enFin" checked style="width:auto"> Lançar no financeiro como despesa (<b id="enTot">${brl(tot)}</b>)</label>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--tx)"><input type="checkbox" id="enCusto" checked style="width:auto"> Atualizar custo unitário com esta compra</label>
+    <div style="height:16px"></div><button class="btn" onclick="salvaEntrada()">Registrar entrada</button>`;
+  $("modal").classList.remove("hide");
+}
+function entPreco(k,soVazio){ const e=ent[k], i=insumos.find(x=>x.id===e.insumo_id); if(!i) return;
+  if(soVazio && $("enV"+k).dataset.manual) return;
+  const v = (+e.qtd||0) * +i.custo_emb; if(v){ $("enV"+k).value=v.toFixed(2); ent[k].valor=v.toFixed(2); } entTot(); }
+function entTot(){ const t=ent.reduce((s,e)=>s+(+e.valor||0),0); if($("enTot")) $("enTot").textContent=brl(t); }
+async function salvaEntrada(){
+  entLe();
+  const ok=ent.filter(e=>e.insumo_id && +e.qtd>0); if(!ok.length){ toast("Informe a quantidade"); return; }
+  const forn=$("enF").value.trim(), total=ok.reduce((s,e)=>s+(+e.valor||0),0);
+  let lancId=null;
+  if($("enFin").checked && total>0){
+    const desc="Compra: "+ok.map(e=>`${e.qtd}x ${insumos.find(i=>i.id===e.insumo_id).nome}`).join(", ")+(forn?` — ${forn}`:"");
+    const { data, error } = await sb.from("lancamentos").insert({ tipo:"saida", status:"pago", valor:total, descricao:desc.slice(0,200),
+      categoria:"Bebidas/Estoque", data:hoje() }).select("id").single();
+    if(error){ erro(error); return; } lancId=data.id;
+  }
+  const rows=ok.map(e=>{ const i=insumos.find(x=>x.id===e.insumo_id);
+    return { insumo_id:i.id, tipo:"entrada", qtd:+e.qtd * +i.emb_qtd, motivo:"Compra"+(forn?" — "+forn:""), lancamento_id:lancId }; });
+  const { error } = await sb.from("movimentos_estoque").insert(rows); if(error){ erro(error); return; }
+  if($("enCusto").checked) for(const e of ok){ if(+e.valor>0) await sb.from("insumos").update({ custo_emb: Math.round(+e.valor/ +e.qtd*100)/100 }).eq("id",e.insumo_id); }
+  fecha(); toast("Entrada registrada ✔"); carregarEstoque(); if(lancId){ carregarMes(); carregarHist(); }
+}
+
+// ---- SAÍDA manual (perda, quebra, consumo)
+function abrirSaida(pre){
+  if(!insumos.length) return;
+  $("sheet").innerHTML=`<h1 style="margin-bottom:4px">Saída manual</h1><p class="mini">Para perdas, quebras, cortesia ou consumo da equipe. Vendas já dão baixa sozinhas.</p>
+    <label>Produto</label><select id="sI" onchange="sUn()">${optInsumos(pre)}</select>
+    <div class="row"><div><label>Quantidade</label><input id="sQ" type="number" inputmode="decimal" step="0.5"></div>
+      <div><label>Em</label><select id="sU"></select></div></div>
+    <label>Motivo</label><select id="sM"><option>Perda / quebra</option><option>Consumo da equipe</option><option>Cortesia</option><option>Vencido</option><option>Outro</option></select>
+    <div style="height:16px"></div><button class="btn" onclick="salvaSaida()">Registrar saída</button>`;
+  $("modal").classList.remove("hide"); sUn();
+}
+function sUn(){ const i=insumos.find(x=>x.id===$("sI").value); $("sU").innerHTML = i.unidade==="un" ? `<option value="emb">${unLabel(i)}</option>` : `<option value="emb">${unLabel(i)}</option><option value="un">${i.unidade}</option><option value="dose">doses (50 ml)</option>`; }
+async function salvaSaida(){
+  const i=insumos.find(x=>x.id===$("sI").value), q=+$("sQ").value; if(!(q>0)){ toast("Informe a quantidade"); return; }
+  const u=$("sU").value, qtd = u==="emb" ? q* +i.emb_qtd : u==="dose" ? q*50 : q;
+  const { error } = await sb.from("movimentos_estoque").insert({ insumo_id:i.id, tipo:"saida", qtd, motivo:$("sM").value });
+  if(error){ erro(error); return; } fecha(); toast("Saída registrada"); carregarEstoque();
+}
+
+// ---- CONTAGEM (ajusta para o que tem de verdade)
+function abrirContagem(){
+  if(!insumos.length) return;
+  $("sheet").innerHTML=`<h1 style="margin-bottom:4px">Contagem de estoque</h1><p class="mini">Digite quanto tem de verdade na prateleira. Garrafa aberta pela metade = 0,5. Deixe em branco o que não contou.</p>
+    <div class="list" style="margin-top:10px">${insumos.filter(i=>i.ativo).map(i=>`<div class="item" style="cursor:default">
+      <div class="tx"><div>${esc(i.nome)}</div><small>sistema: ${emb(i)}</small></div>
+      <input id="ct_${i.id}" type="number" inputmode="decimal" step="0.1" placeholder="${unLabel(i)}" style="width:100px;flex:none"></div>`).join("")}</div>
+    <div style="height:16px"></div><button class="btn" onclick="salvaContagem()">Salvar contagem</button>`;
+  $("modal").classList.remove("hide");
+}
+async function salvaContagem(){
+  const rows=[];
+  insumos.forEach(i=>{ const el=$("ct_"+i.id); if(!el || el.value==="") return;
+    const real= +el.value * +i.emb_qtd, dif=Math.round((real - +i.estoque)*100)/100;
+    if(dif) rows.push({ insumo_id:i.id, tipo:"ajuste", qtd:dif, motivo:"Contagem" }); });
+  if(!rows.length){ toast("Nada para ajustar"); fecha(); return; }
+  const { error } = await sb.from("movimentos_estoque").insert(rows); if(error){ erro(error); return; }
+  fecha(); toast(`${rows.length} produto(s) ajustado(s)`); carregarEstoque();
+}
+
+// ---- cadastro / detalhe do insumo
+function abrirInsumo(id){
+  const i = id ? insumos.find(x=>x.id===id) : { nome:"", unidade:"ml", emb_nome:"garrafa 1L", emb_qtd:1000, minimo:0, custo_emb:0, estoque:0 };
+  const usos = id ? receitas.filter(r=>r.insumo_id===id).map(r=>prods.find(p=>p.id===r.produto_id)?.nome).filter(Boolean) : [];
+  const hist = id ? movs.filter(m=>m.insumo_id===id) : [];
+  $("sheet").innerHTML=`<h1 style="margin-bottom:4px">${id?esc(i.nome):"Novo produto de estoque"}</h1>
+    ${id?`<p style="font-size:18px;margin:6px 0">${emb(i)}</p>
+      <div class="row" style="margin:10px 0"><button class="btn sm" onclick="abrirEntrada('${id}')">📥 Entrada</button><button class="btn sm ghost" onclick="abrirSaida('${id}')">📤 Saída</button></div>`:""}
+    <label>Nome</label><input id="iNome" value="${esc(i.nome)}" placeholder="Ex.: Jack Daniel's">
+    <div class="row"><div><label>Controlar em</label><select id="iUn"><option value="ml" ${i.unidade==="ml"?"selected":""}>ml (bebida de garrafa)</option><option value="un" ${i.unidade==="un"?"selected":""}>unidade (lata, long neck)</option></select></div>
+      <div><label>Embalagem</label><input id="iEmb" value="${esc(i.emb_nome)}" placeholder="garrafa 1L / lata"></div></div>
+    <div class="row"><div><label>ml por embalagem</label><input id="iEq" type="number" inputmode="decimal" value="${i.emb_qtd}"></div>
+      <div><label>Custo da embalagem (R$)</label><input id="iCusto" type="number" step="0.01" inputmode="decimal" value="${i.custo_emb}"></div></div>
+    <label>Avisar quando tiver menos de (embalagens)</label><input id="iMin" type="number" step="0.5" inputmode="decimal" value="${+i.minimo/(+i.emb_qtd||1)}">
+    ${usos.length?`<p class="mini" style="margin-top:10px">Usado em: ${usos.map(esc).join(", ")}</p>`:""}
+    <div style="height:16px"></div><button class="btn" onclick="salvaInsumo('${id||""}')">Salvar</button>
+    ${id?`<div style="height:8px"></div><button class="btn red" onclick="arquivaInsumo('${id}')">Remover do estoque</button>`:""}
+    ${hist.length?`<h2>Histórico recente</h2><div class="list">${hist.map(movHTML).join("")}</div>`:""}`;
+  $("modal").classList.remove("hide");
+}
+async function salvaInsumo(id){
+  const un=$("iUn").value, eq= un==="un" ? 1 : (+$("iEq").value||1);
+  const row={ nome:$("iNome").value.trim(), unidade:un, emb_nome:$("iEmb").value.trim()||(un==="un"?"un":"garrafa"), emb_qtd:eq,
+    custo_emb:+$("iCusto").value||0, minimo:(+$("iMin").value||0)*eq, ativo:true };
+  if(!row.nome){ toast("Dê um nome"); return; }
+  const { error } = await (id ? sb.from("insumos").update(row).eq("id",id) : sb.from("insumos").insert(row));
+  if(error){ erro(error); return; } fecha(); toast("Salvo ✔"); carregarEstoque();
+}
+async function arquivaInsumo(id){
+  if(!confirm("Remover este produto do estoque? O histórico fica guardado.")) return;
+  const { error } = await sb.from("insumos").update({ ativo:false }).eq("id",id); if(error){ erro(error); return; }
+  fecha(); carregarEstoque();
+}
+
+// ---- ficha técnica (editor no item do cardápio)
+let ficha=[];
+function renderFicha(){
+  if(!$("fichaBox")) return;
+  $("fichaBox").innerHTML = !insumos.length ? `<p class="mini">Rode o estoque.sql no Supabase para cadastrar os produtos de estoque.</p>` :
+    ficha.map((f,k)=>{ const i=insumos.find(x=>x.id===f.insumo_id);
+      return `<div class="row" style="align-items:flex-end;margin-bottom:6px">
+        <div style="flex:2"><select id="fI${k}" onchange="fichaLe();renderFicha()">${optInsumos(f.insumo_id)}</select></div>
+        <div><input id="fQ${k}" type="number" inputmode="decimal" value="${f.qtd}" placeholder="${i?.unidade||""}"></div>
+        <div style="flex:none;font-size:12px;color:var(--mut);display:flex;align-items:center;gap:4px">${i?.unidade||""}
+          ${i && /red bull/i.test(i.nome)?`<label style="margin:0;display:flex;gap:3px;align-items:center"><input type="checkbox" id="fS${k}" ${f.sabor?"checked":""} style="width:auto">sabor</label>`:""}
+          <button class="chip" style="padding:4px 9px" onclick="fichaLe();ficha.splice(${k},1);renderFicha()">✕</button></div></div>`; }).join("");
+}
+function fichaLe(){ ficha=ficha.map((f,k)=>$("fI"+k)?({insumo_id:$("fI"+k).value, qtd:+$("fQ"+k).value||0, sabor:!!($("fS"+k)&&$("fS"+k).checked)}):f); }
+function fichaAdd(){ if(!insumos.length) return; fichaLe(); ficha.push({insumo_id:insumos[0].id, qtd:0, sabor:false}); renderFicha(); }
+
+/* =================== IMPRESSORA (Bluetooth / RawBT) =================== */
+const prt = (()=>{ try{ return Object.assign({modo:"", largura:32, auto:false, balcao:false, desde:0}, JSON.parse(localStorage.getItem("prt")||"{}")); }catch(e){ return {modo:"",largura:32,auto:false,balcao:false,desde:0}; } })();
+let bt={device:null, ch:null}, wake=null, filaRawbt=[];
+function prtSalva(){ try{ localStorage.setItem("prt", JSON.stringify(prt)); }catch(e){} prtStatus(); }
+function impressos(){ try{ return new Set(JSON.parse(localStorage.getItem("prtFeitos")||"[]")); }catch(e){ return new Set(); } }
+function marcaImpresso(id){ try{ const s=[...impressos(), id].slice(-300); localStorage.setItem("prtFeitos", JSON.stringify(s)); }catch(e){} }
+function prtStatus(){
+  const b=$("prtBtn"); if(!b) return;
+  const ok = prt.modo==="ble" ? !!bt.ch : prt.modo==="rawbt";
+  b.textContent = "🖨️ Impressora: " + (!prt.modo ? "não configurada" : prt.modo==="ble" ? (bt.ch?"conectada ✔":"toque para conectar") : "app RawBT") + (prt.auto&&ok?" · automática":"");
+}
+function prtInit(){ prtStatus(); if(prt.auto) pedeWake(); }
+async function pedeWake(){ try{ if("wakeLock" in navigator){ wake = await navigator.wakeLock.request("screen"); } }catch(e){} }
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible" && prt.auto) pedeWake(); });
+
+function abrirImpressora(){
+  const temBLE = !!navigator.bluetooth;
+  $("sheet").innerHTML=`<h1 style="margin-bottom:4px">Impressora da comanda</h1>
+    <p class="mini">Use o celular/tablet Android que fica no bar, com este painel aberto no Chrome.</p>
+    <label>Como imprimir</label>
+    <div class="seg" id="pm"><button data-v="ble" class="nt">Bluetooth direto</button><button data-v="rawbt" class="nt">App RawBT</button></div>
+    <p class="mini" style="margin-top:6px" id="pmInfo"></p>
+    <div class="row"><div><label>Papel</label><select id="pLarg"><option value="32">58 mm</option><option value="48" ${prt.largura==48?"selected":""}>80 mm</option></select></div></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--tx)"><input type="checkbox" id="pAuto" ${prt.auto?"checked":""} style="width:auto"> Imprimir sozinho quando chegar pedido</label>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--tx)"><input type="checkbox" id="pBal" ${prt.balcao?"checked":""} style="width:auto"> Imprimir também as vendas do balcão</label>
+    <div style="height:14px"></div>
+    <button class="btn" id="pCon" onclick="prtConecta()">Conectar impressora</button>
+    <div style="height:8px"></div><button class="btn ghost" onclick="prtTeste()">Imprimir teste</button>
+    <div style="height:8px"></div><button class="btn ghost" onclick="prtSalvaForm();fecha()">Salvar</button>`;
+  let modo = prt.modo || (temBLE?"ble":"rawbt");
+  const set=v=>{ modo=v; document.querySelectorAll("#pm button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
+    $("pmInfo").innerHTML = v==="ble" ? (temBLE?"Conecta direto pelo Chrome, sem app. Imprime sozinho. A impressora precisa ter <b>Bluetooth 4.0 / BLE</b>.":"<span class='neg'>Este navegador não tem Bluetooth Web. Use o Chrome no Android ou o modo RawBT.</span>")
+      : "Funciona com qualquer impressora Bluetooth. Instale o app <b>RawBT</b> (Play Store) e pareie a impressora nele. Cada comanda pede um toque para imprimir.";
+    $("pCon").style.display = v==="ble" ? "" : "none"; prt.modo=v; };
+  document.querySelectorAll("#pm button").forEach(b=>b.onclick=()=>set(b.dataset.v)); set(modo);
+  $("modal").classList.remove("hide");
+}
+function prtSalvaForm(){
+  if(!$("pAuto")) return;
+  const novoAuto=$("pAuto").checked; if(novoAuto && !prt.auto) prt.desde=Date.now();
+  prt.auto=novoAuto; prt.balcao=$("pBal").checked; prt.largura=+$("pLarg").value; prtSalva(); if(prt.auto) pedeWake();
+}
+const BLE_SERV = ["000018f0-0000-1000-8000-00805f9b34fb","e7810a71-73ae-499d-8c15-faa9aef0c3f2","49535343-fe7d-4ae5-8fa9-9fafd205e455",
+  "0000ff00-0000-1000-8000-00805f9b34fb","0000ffe0-0000-1000-8000-00805f9b34fb","0000fee7-0000-1000-8000-00805f9b34fb","0000af30-0000-1000-8000-00805f9b34fb"];
+async function prtConecta(dev){
+  prtSalvaForm();
+  try{
+    bt.device = dev || await navigator.bluetooth.requestDevice({ acceptAllDevices:true, optionalServices:BLE_SERV });
+    bt.device.addEventListener("gattserverdisconnected", ()=>{ bt.ch=null; prtStatus(); setTimeout(()=>prtReconecta(),3000); });
+    const srv = await bt.device.gatt.connect();
+    bt.ch=null;
+    for(const s of await srv.getPrimaryServices()){
+      for(const c of await s.getCharacteristics()){ if(c.properties.writeWithoutResponse || c.properties.write){ bt.ch=c; break; } }
+      if(bt.ch) break;
+    }
+    if(!bt.ch) throw new Error("A impressora não aceitou conexão direta. Use o modo RawBT.");
+    prt.modo="ble"; prtSalva(); toast("Impressora conectada ✔");
+  }catch(e){ if(e.name!=="NotFoundError") toast(e.message||"Não conectou"); prtStatus(); }
+}
+async function prtReconecta(){ if(bt.device && !bt.ch && prt.modo==="ble"){ try{ await prtConecta(bt.device); }catch(e){} } }
+
+// ---- monta a comanda em ESC/POS
+const semAcento = t => String(t??"").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^\x20-\x7e\n]/g,"");
+function quebra(t,w){ const out=[]; semAcento(t).split("\n").forEach(l=>{ while(l.length>w){ let k=l.lastIndexOf(" ",w); if(k<w/2) k=w; out.push(l.slice(0,k)); l=l.slice(k).trimStart(); } out.push(l); }); return out; }
+function comanda(p){
+  const W=prt.largura||32, E=[], txt=s=>{ for(const ch of s) E.push(ch.charCodeAt(0)); }, nl=()=>E.push(10);
+  const big=on=>E.push(0x1d,0x21,on?0x11:0x00), bold=on=>E.push(0x1b,0x45,on?1:0), center=on=>E.push(0x1b,0x61,on?1:0);
+  E.push(0x1b,0x40);
+  center(1); bold(1); txt(semAcento(cfg.nome_bar||"PEDIDO")); nl(); bold(0);
+  big(1); txt(p.codigo?`#${semAcento(p.codigo)}`:"BALCAO"); nl();
+  const onde = p.tipo==="mesa"?`MESA ${p.mesa}`:p.tipo==="retirada"?"RETIRADA":p.tipo==="entrega"?"ENTREGA":"BALCAO";
+  txt(semAcento(onde)); nl(); big(0);
+  txt(new Date(p.created_at||Date.now()).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})); nl();
+  center(0); txt("-".repeat(W)); nl();
+  (p.itens||[]).forEach(i=>{ bold(1); E.push(0x1d,0x21,0x01); quebra(`${i.qtd}x ${i.nome}`, W).forEach(l=>{ txt(l); nl(); }); E.push(0x1d,0x21,0x00); bold(0); });
+  txt("-".repeat(W)); nl();
+  if(p.obs){ bold(1); quebra("OBS: "+p.obs, W).forEach(l=>{ txt(l); nl(); }); bold(0); }
+  quebra(`Cliente: ${p.cliente||""}`, W).forEach(l=>{ txt(l); nl(); });
+  if(p.tipo==="entrega" && p.endereco) quebra(`End.: ${p.endereco}`, W).forEach(l=>{ txt(l); nl(); });
+  if(p.telefone){ txt(semAcento(`Tel: ${p.telefone}`)); nl(); }
+  if(p.pagamento){ txt(semAcento(`Pagamento: ${p.pagamento}`)); nl(); }
+  nl(); nl(); nl(); nl(); E.push(0x1d,0x56,0x42,0x00);
+  return new Uint8Array(E);
+}
+async function enviaBytes(bytes){
+  if(prt.modo==="ble"){
+    if(!bt.ch) throw new Error("Impressora desconectada — toque em 🖨️ para conectar");
+    for(let k=0;k<bytes.length;k+=100){ const pc=bytes.slice(k,k+100);
+      if(bt.ch.properties.writeWithoutResponse) await bt.ch.writeValueWithoutResponse(pc); else await bt.ch.writeValue(pc);
+      await new Promise(r=>setTimeout(r,20)); }
+  } else if(prt.modo==="rawbt"){
+    let b=""; bytes.forEach(x=>b+=String.fromCharCode(x));
+    location.href = "intent:base64," + btoa(b) + "#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;";
+  } else throw new Error("Configure a impressora (botão 🖨️ na aba Pedidos)");
+}
+async function imprimeObj(p){
+  try{ await enviaBytes(comanda(p)); marcaImpresso(p.id); renderPeds(); return true; }
+  catch(e){ toast(e.message); return false; }
+}
+function imprimePedido(id){ const p=peds.find(x=>x.id===id); if(p) imprimeObj(p); }
+function prtTeste(){ prtSalvaForm(); imprimeObj({ codigo:"TESTE", tipo:"mesa", mesa:"1", cliente:"Teste", created_at:new Date().toISOString(),
+  itens:[{qtd:2,nome:"Jack Daniel's & Red Bull (Tropical)"},{qtd:1,nome:"Caipirinha de limão clássica"}], obs:"sem gelo", pagamento:"Pix" }); }
+// automático: pedidos novos (do cardápio) que chegaram depois de ligar a opção
+async function autoImprime(p){
+  if(!prt.auto || !p || p.status!=="novo" || p.tipo==="balcao") return;
+  if(impressos().has(p.id) || new Date(p.created_at).getTime() < (prt.desde||0)) return;
+  if(prt.modo==="ble"){ if(!bt.ch) await prtReconecta(); await imprimeObj(p); }
+  else if(prt.modo==="rawbt"){ avisoImprimir(p); }
+}
+function avisoImprimir(p){
+  if(document.getElementById("av_"+p.id)) return;
+  const d=document.createElement("div"); d.id="av_"+p.id; d.className="toast"; d.style.cssText+="top:auto;bottom:150px;cursor:pointer;background:var(--acc);border:0;font-weight:700;padding:14px 20px";
+  d.textContent=`🖨️ Toque para imprimir #${p.codigo||""} — ${p.cliente}`;
+  d.onclick=()=>{ d.remove(); imprimeObj(p); }; document.body.appendChild(d);
 }
 
 calc(); init();

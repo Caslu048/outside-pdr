@@ -140,7 +140,7 @@ function irCat(i,btn){
   const el=$("cat"+i); window.scrollTo({top: el.getBoundingClientRect().top + scrollY - 60, behavior:"smooth"});
 }
 function linhas(){ return Object.entries(cart).map(([k,q])=>{ const [id,op]=k.split("::"); const x=itens.find(i=>i.id===id);
-  return x?{key:k,id,nome:x.nome+(op?` (${op})`:""),qtd:q,preco:Number(x.preco_venda)}:null; }).filter(Boolean); }
+  return x?{key:k,id,nome:x.nome+(op?` (${op})`:""),opcao:op||null,qtd:q,preco:Number(x.preco_venda)}:null; }).filter(Boolean); }
 function subtotal(){ return linhas().reduce((s,l)=>s+l.qtd*l.preco,0); }
 function atualizaBar(){
   const q = Object.values(cart).reduce((a,b)=>a+b,0);
